@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Leilão de Natal</title>
+<link href="https://fonts.googleapis.com/css2?family=Playball&family=Lora:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--papel:#fbecd6;--ouro:#c8963a;--tinta:#1f3a24;--fraca:#5d5a3c;--verm:#a80f1c;--verde:#1f4d2b;--branco:#fffaf0}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;color:var(--tinta);font:400 17px/1.4 Lora,Georgia,serif;background:var(--papel);touch-action:manipulation}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:2px solid var(--ouro);background:var(--branco);border-radius:10px;padding:12px 14px;font-weight:600;min-height:48px}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #2f7fd0;outline-offset:2px}
+.pri{background:var(--verm);border-color:var(--verm);color:#fff}
+.big{font-family:Lora,Georgia,serif;font-weight:700;line-height:1.05}
+.festa{font-family:Playball,"Brush Script MT",cursive;font-weight:400;line-height:1.1;color:var(--verm)}
+.fr{color:var(--fraca)}
+.lin{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.lin>button{flex:1}
+input{width:100%;padding:14px;border:2px solid var(--ouro);border-radius:10px;background:var(--branco);font-size:18px}
+#aviso{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:420px;background:var(--tinta);color:#fff;padding:14px;border-radius:10px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
+#aviso.on{opacity:1}
+/* celular */
+.cel{max-width:460px;margin:auto;padding:20px 18px 90px;display:flex;flex-direction:column;gap:16px}
+.topo{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.grana{font-size:46px}
+.caixa{background:var(--branco);border:2px solid var(--ouro);border-radius:14px;padding:16px}
+.caixa.lider{border-color:var(--verde);color:var(--verde)}
+.lance{font-size:22px;padding:22px 14px;width:100%}
+/* controle */
+.ctl{max-width:900px;margin:auto;padding:20px;display:flex;flex-direction:column;gap:18px}
+.ctl h2{margin:0;font-size:26px}
+.premios{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.premios button.sel{background:var(--verde);border-color:var(--verde);color:#fff;opacity:1}
+.premios button.foi{text-decoration:line-through}
+.teste{background:#fff0c2;color:#5c4300;padding:10px 14px;border-radius:10px}
+.jog{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.mini{min-height:32px;padding:4px 10px;font-size:14px}
+/* tv */
+.tv{height:100vh;padding:5vh 5vw;display:flex;flex-direction:column;overflow:hidden;font-size:3.6vh;background:var(--papel);position:relative;text-align:center}
+.tv::before{content:"";position:absolute;inset:1.6vh;border:3px solid var(--ouro);border-radius:22px;pointer-events:none}
+.meio{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0}
+.valor{font-size:27vh;color:var(--verm)}
+.quem{font-size:6vh;font-weight:700}
+.placar{display:grid;grid-template-columns:repeat(3,1fr);gap:2vw}
+.placar>div{background:var(--branco);border:3px solid var(--ouro);border-radius:14px;padding:1.6vh 1.6vw}
+.placar>div.lider{background:var(--verde);border-color:var(--verde);color:#fff}
+.placar b{font-size:5vh;display:block;overflow-wrap:anywhere}
+.chama{font-size:9vh;color:var(--verm)}
+.rev{background:var(--verm);color:#fff6e4}
+.rev .nome{font-family:Playball,"Brush Script MT",cursive;font-weight:400}
+.rev .nome{font-size:min(20vh,11vw);animation:abre .7s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes abre{from{transform:scale(.2) rotate(-6deg);opacity:0}}
+.sala{text-align:left;display:flex;gap:5vw;align-items:center}
+#qr{background:#fff;padding:2vh;border:3px solid var(--ouro);border-radius:14px}
+#qr img,#qr canvas{width:36vh!important;height:36vh!important;display:block}
+#cheia{position:fixed;right:3vw;top:4vh;font-size:14px;min-height:36px;padding:6px 12px}
+:fullscreen #cheia{display:none}
+@media (prefers-reduced-motion:reduce){.rev .nome{animation:none}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="aviso" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="config.js"></script>
+<script>
+const $app = document.getElementById("app");
+const LOCAL = !FIREBASE_CONFIG.apiKey;
+const TOTAL = PREMIOS.length;
+const esc = t => String(t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const rs = v => "R$ " + Number(v).toLocaleString("pt-BR");
+const novo = () => ({ fase: "espera", rodada: 1 });
+
+/* ---------- banco: Firebase ou modo teste ---------- */
+let S = novo(), pronto = false, banco;
+if (LOCAL) {
+  const K = "leilao-teste";
+  const ler = () => { try { return JSON.parse(localStorage.getItem(K)); } catch (e) { return null; } };
+  banco = {
+    ouvir(cb) { cb(ler()); addEventListener("storage", e => e.key === K && cb(ler())); this.cb = cb; },
+    async mudar(fn) {
+      const r = fn(ler() || novo());
+      if (r === undefined) return false;
+      localStorage.setItem(K, JSON.stringify(r)); this.cb(r); return true;
+    }
+  };
+} else {
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const ref = firebase.database().ref("leilao");
+  banco = {
+    ouvir(cb) { ref.on("value", s => cb(s.val()), e => avisar("Sem acesso ao banco: confira as regras do Firebase")); },
+    async mudar(fn) {
+      const r = await ref.transaction(s => fn(s || novo()));
+      return r.committed;
+    }
+  };
+}
+async function mudar(fn) {
+  try { return await banco.mudar(fn); }
+  catch (e) { avisar("Não foi. Confira a internet e tente de novo."); return false; }
+}
+
+/* ---------- regras ---------- */
+const jogs = s => Object.entries(s.jogadores || {}).map(([id, j]) => ({ id, ...j })).sort((a, b) => a.em - b.em);
+const vendas = s => Object.values(s.vendas || {});
+const ganhos = (s, id) => vendas(s).filter(v => v.pid === id);
+const grana = (s, id) => DINHEIRO_INICIAL - ganhos(s, id).reduce((t, v) => t + v.valor, 0);
+const topo = s => (s.lances || []).slice(-1)[0];
+const minimo = s => topo(s) ? topo(s).valor + 10 : (s.inicial || 10);
+const nomeDe = (s, id) => ((s.jogadores || {})[id] || {}).nome || "?";
+const venda = s => (s.vendas || {})["r" + s.rodada];
+const cheio = (s, id) => ganhos(s, id).length >= MAX_PRESENTES;
+
+/* ---------- aviso ---------- */
+let tAviso;
+function avisar(t) {
+  const a = document.getElementById("aviso");
+  a.textContent = t; a.classList.add("on");
+  clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove("on"), 2600);
+}
+
+/* ---------- identidade do celular ---------- */
+const cofre = LOCAL ? sessionStorage : localStorage;
+let eu = null;
+try { eu = cofre.getItem("leilao-eu"); } catch (e) {}
+function salvarEu(id) { eu = id; try { cofre.setItem("leilao-eu", id); } catch (e) {} }
+
+/* ---------- celular ---------- */
+let meuLance = 0, mudouEm = 0, ultimoMin = 0;
+function telaCelular() {
+  const j = (S.jogadores || {})[eu];
+  if (!j) {
+    if (document.getElementById("entrar")) return;
+    $app.innerHTML = `<form class="cel" id="entrar"><h1 class="festa" style="font-size:52px;margin:24px 0 0">Leilão de Natal</h1>
+      <p style="margin:0">Você começa com ${rs(DINHEIRO_INICIAL)} e pode levar até ${MAX_PRESENTES} presentes.</p>
+      <label for="nome">Seu nome</label><input id="nome" maxlength="14" autocomplete="off" required>
+      <button class="pri lance">Entrar no leilão</button></form>`;
+    return;
+  }
+  const g = ganhos(S, eu), saldo = grana(S, eu), t = topo(S), min = minimo(S);
+  if (min !== ultimoMin) { ultimoMin = min; mudouEm = Date.now(); meuLance = min; }
+  meuLance = Math.max(meuLance, min);
+  let meio = "";
+  if (S.fase === "aberto") {
+    const lidero = t && t.pid === eu;
+    meio = `<div class="caixa ${lidero ? "lider" : ""}"><div>${t ? (lidero ? "Você está ganhando" : esc(nomeDe(S, t.pid)) + " está ganhando") : "Lance inicial"}</div>
+      <div class="big" style="font-size:40px">${rs(t ? t.valor : min)}</div></div>`;
+    if (cheio(S, eu)) meio += `<p>Você já levou ${MAX_PRESENTES} presentes. Agora é só assistir.</p>`;
+    else if (!lidero && min > saldo) meio += `<p>Seu dinheiro não cobre o próximo lance.</p>`;
+    else if (!lidero) meio += `<div class="lin">${[10, 50, 100].map(n => `<button data-a="mais" data-v="${n}" ${meuLance + n > saldo ? "disabled" : ""}>+${n}</button>`).join("")}
+      <button data-a="volta" ${meuLance === min ? "disabled" : ""}>Voltar</button></div>
+      <button class="pri lance" data-a="lance">Dar lance de ${rs(meuLance)}</button>`;
+  } else if (S.fase === "vendido" || S.fase === "revelado") {
+    const v = venda(S) || {}, p = PREMIOS[v.premio];
+    meio = `<div class="caixa ${v.pid === eu ? "lider" : ""}"><div>${v.pid === eu ? "Você levou" : esc(nomeDe(S, v.pid)) + " levou"} por ${rs(v.valor || 0)}</div>
+      <div class="big" style="font-size:32px">${p ? esc(p.nome) : v.pid === eu ? "Pode abrir!" : "O que será?"}</div></div>`;
+  } else meio = `<div class="caixa">${S.fase === "fim" ? "O leilão acabou. Feliz Natal!" : "Aguarde, os lances já vão abrir."}</div>`;
+  $app.innerHTML = `<div class="cel"><div class="topo"><b>${esc(j.nome)}</b><span class="fr">${g.length} de ${MAX_PRESENTES} presentes</span></div>
+    <div><div class="fr">Seu dinheiro</div><div class="big grana">${rs(saldo)}</div></div>${meio}
+    ${g.length ? `<div><b>Seus presentes</b>${g.map(v => `<div>${PREMIOS[v.premio] ? esc(PREMIOS[v.premio].nome) : "Ainda embrulhado"}, ${rs(v.valor)}</div>`).join("")}</div>` : ""}</div>`;
+}
+async function entrar(nome) {
+  let id = null, lotado = false;
+  const nid = "j" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await mudar(s => {
+    id = null; lotado = false;
+    s.jogadores = s.jogadores || {};
+    const ja = jogs(s).find(j => j.nome.toLowerCase() === nome.toLowerCase());
+    if (ja) { id = ja.id; return s; }
+    if (jogs(s).length >= MAX_PARTICIPANTES) { lotado = true; return; }
+    id = nid; s.jogadores[id] = { nome, em: Date.now() };
+    return s;
+  });
+  if (lotado) return avisar("As vagas já foram preenchidas.");
+  if (id) { salvarEu(id); desenhar(); }
+}
+async function darLance(valor) {
+  let erro = "";
+  const ok = await mudar(s => {
+    erro = "";
+    const t = topo(s);
+    if (s.fase !== "aberto") erro = "Os lances estão fechados.";
+    else if (t && t.pid === eu) erro = "Você já está ganhando.";
+    else if (valor % 10 || valor < minimo(s)) erro = "Alguém passou na sua frente!";
+    else if (valor > grana(s, eu)) erro = "Você não tem esse dinheiro.";
+    else if (cheio(s, eu)) erro = "Você já tem todos os seus presentes.";
+    if (erro) return;
+    s.lances = [...(s.lances || []), { pid: eu, valor }]; s.chamada = 0;
+    return s;
+  });
+  if (ok) { if (navigator.vibrate) navigator.vibrate(40); } else if (erro) avisar(erro);
+}
+
+/* ---------- controle ---------- */
+let inicial = 10, liberado = false;
+try { liberado = sessionStorage.getItem("leilao-ctl") === "1"; } catch (e) {}
+function telaControle() {
+  if (!liberado) {
+    if (document.getElementById("senha")) return;
+    $app.innerHTML = `<form class="cel" id="abrir"><h1 class="festa" style="font-size:44px;margin:0">Controle do leilão</h1><label for="senha">Senha</label><input id="senha" type="password"><button class="pri">Entrar</button></form>`;
+    return;
+  }
+  const t = topo(S), v = venda(S), js = jogs(S), f = S.fase;
+  let acao = "";
+  if (f === "espera") acao = `<h2 class="big">Rodada ${S.rodada} de ${TOTAL}</h2>
+    <div class="lin"><span>Lance inicial: <b>${rs(inicial)}</b></span>${[-50, -10, 10, 50, 100].map(n => `<button data-a="ini" data-v="${n}">${n > 0 ? "+" : ""}${n}</button>`).join("")}</div>
+    <button class="pri" data-a="abrir" ${js.length ? "" : "disabled"}>Abrir lances a partir de ${rs(inicial)}</button>`;
+  if (f === "aberto") acao = `<h2 class="big">${t ? `${esc(nomeDe(S, t.pid))} está ganhando com ${rs(t.valor)}` : `Sem lances ainda, a partir de ${rs(minimo(S))}`}</h2>
+    <div class="lin"><button data-a="desfaz" ${t ? "" : "disabled"}>Desfazer lance</button>
+    <button data-a="chama" ${t ? "" : "disabled"}>${S.chamada === 1 ? "Dou-lhe duas" : S.chamada === 2 ? "Limpar chamada" : "Dou-lhe uma"}</button>
+    <button class="pri" data-a="vende" ${t ? "" : "disabled"}>Vendido</button></div>
+    ${t ? "" : `<div class="lin"><span>Ninguém quis? Entregar de graça para:</span>${js.filter(j => !cheio(S, j.id)).map(j => `<button data-a="graca" data-v="${j.id}">${esc(j.nome)}</button>`).join("")}<button data-a="cancela">Mudar lance inicial</button></div>`}`;
+  if (f === "vendido" || f === "revelado") acao = `<h2 class="big">${esc(nomeDe(S, v.pid))} levou por ${rs(v.valor)}</h2>
+    <div>${f === "vendido" ? "Quando abrir o presente, toque no que saiu para mostrar na TV." : "Já está na TV. Tocou errado? É só tocar no certo."}</div>
+    <div class="lin"><button data-a="reabre">Voltar para os lances</button><button class="pri" data-a="prox" ${f === "revelado" ? "" : "disabled"}>${S.rodada >= TOTAL ? "Mostrar placar final" : "Próxima rodada"}</button></div>`;
+  if (f === "fim") acao = `<h2 class="big">Placar final na TV</h2>`;
+  const usados = Object.entries(S.vendas || {}).filter(([k]) => k !== "r" + S.rodada).map(([, x]) => x.premio);
+  $app.innerHTML = `<div class="ctl">${LOCAL ? `<div class="teste">Modo teste: só funciona entre abas deste navegador. Preencha o config.js para ligar os celulares.</div>` : ""}
+    ${acao}
+    <div class="premios">${PREMIOS.map((p, i) => { const foi = usados.includes(i), sel = v && v.premio === i;
+      return `<button data-a="premio" data-v="${i}" class="${foi ? "foi" : sel ? "sel" : ""}" ${foi || !(f === "vendido" || f === "revelado") ? "disabled" : ""}>${esc(p.nome)}</button>`; }).join("")}</div>
+    <div class="jog">${js.map(j => `<div class="caixa"><b>${esc(j.nome)}</b> <button class="mini" data-a="tira" data-v="${j.id}">Remover</button><div>${rs(grana(S, j.id))}, ${ganhos(S, j.id).length} de ${MAX_PRESENTES}</div></div>`).join("") || "Ninguém entrou ainda."}</div>
+    <div class="lin"><button data-a="tv">Abrir janela da TV</button><button data-a="zera">Zerar tudo</button></div></div>`;
+}
+const acoes = {
+  mais: v => { meuLance += +v; desenhar(); },
+  volta: () => { meuLance = minimo(S); desenhar(); },
+  lance: () => { if (Date.now() - mudouEm < 350) return avisar("O valor acabou de mudar, confira."); darLance(meuLance); },
+  ini: v => { inicial = Math.min(DINHEIRO_INICIAL, Math.max(10, inicial + +v)); desenhar(); },
+  abrir: () => mudar(s => { if (s.fase !== "espera") return; s.fase = "aberto"; s.inicial = inicial; s.lances = []; s.chamada = 0; return s; }),
+  cancela: () => mudar(s => { if (topo(s)) return; s.fase = "espera"; return s; }),
+  desfaz: () => mudar(s => { s.lances = (s.lances || []).slice(0, -1); s.chamada = 0; return s; }),
+  chama: () => mudar(s => { s.chamada = ((s.chamada || 0) + 1) % 3; return s; }),
+  vende: () => mudar(s => { const t = topo(s); if (s.fase !== "aberto" || !t) return; s.vendas = s.vendas || {}; s.vendas["r" + s.rodada] = { pid: t.pid, valor: t.valor }; s.fase = "vendido"; return s; }),
+  graca: id => mudar(s => { if (s.fase !== "aberto" || topo(s)) return; s.vendas = s.vendas || {}; s.vendas["r" + s.rodada] = { pid: id, valor: 0 }; s.fase = "vendido"; return s; }),
+  premio: i => mudar(s => { const v = venda(s); if (!v) return; v.premio = +i; s.fase = "revelado"; return s; }),
+  reabre: () => mudar(s => { delete s.vendas["r" + s.rodada]; s.fase = "aberto"; s.chamada = 0; return s; }),
+  prox: () => { inicial = 10; return mudar(s => { if (s.fase !== "revelado") return; s.lances = []; s.chamada = 0; if (s.rodada >= TOTAL) s.fase = "fim"; else { s.rodada++; s.fase = "espera"; } return s; }); },
+  tira: id => { if (ganhos(S, id).length || (S.lances || []).some(l => l.pid === id)) return avisar("Essa pessoa já tem lance ou presente."); if (confirm("Remover " + nomeDe(S, id) + "?")) mudar(s => { delete s.jogadores[id]; return s; }); },
+  zera: () => { if (confirm("Apagar participantes, lances e prêmios?")) mudar(() => novo()); },
+  tv: () => window.open(location.href.split("#")[0] + "#tv", "leilaotv", "width=1100,height=650"),
+  cheia: () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()
+};
+
+/* ---------- TV ---------- */
+let revelado = "";
+function placar(s, lider) {
+  return `<div class="placar">${jogs(s).map(j => `<div class="${j.id === lider ? "lider" : ""}"><b>${esc(j.nome)}</b>${rs(grana(s, j.id))}<br>${ganhos(s, j.id).length} de ${MAX_PRESENTES} presentes</div>`).join("")}</div>`;
+}
+function telaTV() {
+  const f = S.fase, t = topo(S), v = venda(S), rod = `<div>Rodada ${S.rodada} de ${TOTAL}</div>`;
+  let h;
+  if (f === "revelado") {
+    const p = PREMIOS[v.premio], chave = S.rodada + "-" + v.premio;
+    if (revelado === chave && document.querySelector(".rev")) return;
+    revelado = chave;
+    h = `<div class="tv rev">${rod}<div class="meio"><div class="quem">${esc(nomeDe(S, v.pid))} levou por ${rs(v.valor)}</div><div class="big nome">${esc(p.nome)}</div><div style="font-size:5vh;margin-top:3vh">${esc(p.desc)}</div></div></div>`;
+  } else if (f === "vendido") h = `<div class="tv">${rod}<div class="meio"><div class="festa" style="font-size:24vh">Vendido!</div><div class="quem">${esc(nomeDe(S, v.pid))} levou por ${rs(v.valor)}. Pode abrir!</div></div>${placar(S, v.pid)}</div>`;
+  else if (f === "aberto") h = `<div class="tv">${rod}<div class="meio"><div class="quem">${t ? esc(nomeDe(S, t.pid)) + " está ganhando" : "Lance inicial"}</div><div class="big valor">${rs(t ? t.valor : minimo(S))}</div><div class="festa chama">${["&nbsp;", "Dou-lhe uma...", "Dou-lhe duas..."][S.chamada || 0]}</div></div>${placar(S, t && t.pid)}</div>`;
+  else if (f === "fim") h = `<div class="tv"><div class="meio" style="justify-content:flex-start"><div class="festa" style="font-size:13vh;margin-bottom:3vh">Quem levou o quê</div><div class="placar">${jogs(S).map(j => `<div><b>${esc(j.nome)}</b>${ganhos(S, j.id).map(x => `<div style="margin-top:1vh;line-height:1.2">${esc((PREMIOS[x.premio] || {}).nome || "?")}<br><small>${rs(x.valor)}</small></div>`).join("")}<div style="margin-top:2vh">Sobrou ${rs(grana(S, j.id))}</div></div>`).join("")}</div></div></div>`;
+  else h = `<div class="tv"><div class="meio"><div class="sala"><div style="flex:1"><div class="festa" style="font-size:19vh">${S.rodada === 1 ? "Leilão de Natal" : "Rodada " + S.rodada}</div><div style="font-size:4vh;margin-top:3vh">${S.rodada === 1 ? "Aponte a câmera do celular para entrar" : "Preparem os bolsos, já vai começar"}</div></div><div id="qr"></div></div></div>${placar(S)}</div>`;
+  $app.innerHTML = h + `<button id="cheia" data-a="cheia">Tela cheia</button>`;
+  const q = document.getElementById("qr");
+  if (q && window.QRCode) new QRCode(q, { text: location.href.split("#")[0], width: 400, height: 400 });
+}
+
+/* ---------- geral ---------- */
+function desenhar() {
+  if (!pronto) { $app.innerHTML = `<div class="cel">Conectando...</div>`; return; }
+  const h = location.hash;
+  h === "#tv" ? telaTV() : h === "#controle" ? telaControle() : telaCelular();
+}
+$app.addEventListener("click", e => {
+  const b = e.target.closest("[data-a]");
+  if (b && !b.disabled) acoes[b.dataset.a](b.dataset.v);
+});
+$app.addEventListener("submit", e => {
+  e.preventDefault();
+  if (e.target.id === "entrar") { const n = document.getElementById("nome").value.trim(); if (n) entrar(n); }
+  if (e.target.id === "abrir") {
+    if (document.getElementById("senha").value !== SENHA_CONTROLE) return avisar("Senha errada.");
+    liberado = true; try { sessionStorage.setItem("leilao-ctl", "1"); } catch (x) {}
+    desenhar();
+  }
+});
+addEventListener("hashchange", () => { $app.innerHTML = ""; desenhar(); });
+desenhar();
+banco.ouvir(s => { S = s || novo(); pronto = true; desenhar(); });
+</script>
+</body>
+</html>
